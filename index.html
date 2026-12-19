@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>XOXO Game</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(135deg, #1e1b4b, #312e81);
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 16px;
+    }
+    h1 { font-size: 2rem; letter-spacing: 2px; }
+    .modes { display: flex; gap: 8px; }
+    .modes button.active { background: #fbbf24; color: #1f2937; }
+    button {
+      background: rgba(255,255,255,.15);
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: .95rem;
+    }
+    button:hover { background: rgba(255,255,255,.3); }
+    .scoreboard { display: flex; gap: 12px; }
+    .score {
+      background: rgba(255,255,255,.1);
+      padding: 8px 18px;
+      border-radius: 10px;
+      text-align: center;
+      min-width: 90px;
+    }
+    .score b { display: block; font-size: 1.4rem; }
+    #status { font-size: 1.15rem; min-height: 1.6em; }
+    #board {
+      display: grid;
+      grid-template-columns: repeat(3, 100px);
+      grid-template-rows: repeat(3, 100px);
+      gap: 8px;
+    }
+    .cell {
+      background: rgba(255,255,255,.12);
+      border-radius: 12px;
+      font-size: 3rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .2s, transform .1s;
+    }
+    .cell:hover:not(.taken) { background: rgba(255,255,255,.25); }
+    .cell:active:not(.taken) { transform: scale(.95); }
+    .cell.taken { cursor: default; }
+    .cell.X { color: #38bdf8; }
+    .cell.O { color: #f472b6; }
+    .cell.win { background: #16a34a; color: #fff; animation: pop .4s ease; }
+    @keyframes pop { 50% { transform: scale(1.1); } }
+    @media (max-width: 380px) {
+      #board { grid-template-columns: repeat(3, 80px); grid-template-rows: repeat(3, 80px); }
+      .cell { font-size: 2.4rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>XOXO</h1>
+
+  <div class="modes">
+    <button id="modePvp" class="active">2 Players</button>
+    <button id="modeCpu">vs Computer</button>
+  </div>
+
+  <div class="scoreboard">
+    <div class="score"><span>X</span><b id="scoreX">0</b></div>
+    <div class="score"><span>Draw</span><b id="scoreD">0</b></div>
+    <div class="score"><span>O</span><b id="scoreO">0</b></div>
+  </div>
+
+  <div id="status"></div>
+  <div id="board"></div>
+
+  <div class="modes">
+    <button id="restart">New Round</button>
+    <button id="resetScore">Reset Score</button>
+  </div>
+
+  <script>
+    const WINS = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const scores = { X: 0, O: 0, D: 0 };
+
+    let board, current, over, vsCpu = false;
+
+    // Build cells once
+    const cells = [];
+    for (let i = 0; i < 9; i++) {
+      const c = document.createElement("div");
+      c.className = "cell";
+      c.addEventListener("click", () => play(i));
+      boardEl.appendChild(c);
+      cells.push(c);
+    }
+
+    function newRound() {
+      board = Array(9).fill("");
+      current = "X";
+      over = false;
+      cells.forEach(c => { c.textContent = ""; c.className = "cell"; });
+      statusEl.textContent = "Player X's turn";
+    }
+
+    function play(i) {
+      if (over || board[i]) return;
+      if (vsCpu && current === "O") return; // wait for computer
+      place(i);
+      if (!over && vsCpu && current === "O") {
+        setTimeout(cpuMove, 400);
+      }
+    }
+
+    function place(i) {
+      board[i] = current;
+      cells[i].textContent = current;
+      cells[i].classList.add("taken", current);
+
+      const line = getWinLine(board, current);
+      if (line) {
+        over = true;
+        line.forEach(idx => cells[idx].classList.add("win"));
+        scores[current]++;
+        statusEl.textContent = `🎉 Player ${current} wins!`;
+        updateScores();
+      } else if (board.every(Boolean)) {
+        over = true;
+        scores.D++;
+        statusEl.textContent = "It's a draw!";
+        updateScores();
+      } else {
+        current = current === "X" ? "O" : "X";
+        statusEl.textContent = `Player ${current}'s turn`;
+      }
+    }
+
+    function getWinLine(b, p) {
+      return WINS.find(l => l.every(i => b[i] === p));
+    }
+
+    // Computer: win > block > center > corner > any
+    function cpuMove() {
+      if (over) return;
+      const empty = board.map((v, i) => v ? null : i).filter(v => v !== null);
+      const tryFind = p => empty.find(i => {
+        const copy = board.slice(); copy[i] = p;
+        return getWinLine(copy, p);
+      });
+      let move = tryFind("O");
+      if (move === undefined) move = tryFind("X");
+      if (move === undefined && empty.includes(4)) move = 4;
+      if (move === undefined) {
+        const corners = [0,2,6,8].filter(i => empty.includes(i));
+        if (corners.length) move = corners[Math.floor(Math.random() * corners.length)];
+      }
+      if (move === undefined) move = empty[Math.floor(Math.random() * empty.length)];
+      place(move);
+    }
+
+    function updateScores() {
+      document.getElementById("scoreX").textContent = scores.X;
+      document.getElementById("scoreO").textContent = scores.O;
+      document.getElementById("scoreD").textContent = scores.D;
+    }
+
+    function setMode(cpu) {
+      vsCpu = cpu;
+      document.getElementById("modePvp").classList.toggle("active", !cpu);
+      document.getElementById("modeCpu").classList.toggle("active", cpu);
+      newRound();
+    }
+
+    document.getElementById("modePvp").addEventListener("click", () => setMode(false));
+    document.getElementById("modeCpu").addEventListener("click", () => setMode(true));
+    document.getElementById("restart").addEventListener("click", newRound);
+    document.getElementById("resetScore").addEventListener("click", () => {
+      scores.X = scores.O = scores.D = 0;
+      updateScores();
+      newRound();
+    });
+
+    newRound();
+  </script>
+</body>
+</html>
